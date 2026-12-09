@@ -1,0 +1,6 @@
+{
+  "name": "Tor Proton Email",
+  "description": "Privacy-first Proton Mail Android client with embedded Tor routing, pluggable transports, and fail-closed network isolation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

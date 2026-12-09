@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tor Proton Email</string>
+    <string name="tor_notification_channel_name">Tor Privacy Tunnel</string>
+    <string name="tor_notification_channel_desc">Keeps the embedded Tor connection active while using Tor Proton Email.</string>
+    <string name="tor_connecting_title">Establishing Tor Circuit</string>
+    <string name="tor_connected_title">Connected via Tor</string>
+    <string name="tor_disconnected_title">Tor Disconnected — Traffic Blocked</string>
+    <string name="tor_error_title">Tor Connection Unavailable</string>
+    <string name="fail_closed_notice">All Proton requests are blocked until Tor reaches 100% bootstrap.</string>
+    <string name="disclaimer_unofficial">Independent open-source client powered by Proton Mail Rust Core and embedded Tor. Not an official Proton release.</string>
+</resources>
