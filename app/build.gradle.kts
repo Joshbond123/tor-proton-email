@@ -20,6 +20,10 @@ android {
     versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // Diagnostic CI runs target SpawnDroid's ARM64 Android environment only.
+    if (providers.gradleProperty("testArm64Only").orNull == "true") {
+      ndk { abiFilters += "arm64-v8a" }
+    }
   }
 
   packaging {
