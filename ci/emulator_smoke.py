@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Credential-free emulator smoke test. Never collects mailbox or authentication data."""
 import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import json, urllib.request, urllib.error
 
 PKG = 'com.aistudio.torprotonmail.qxvnkp'
 os.makedirs('ci-evidence', exist_ok=True)
@@ -57,6 +58,26 @@ for i in range(60):
 else:
     screenshot('tor-not-ready');print('FAIL: Tor not ready within deadline');sys.exit(1)
 screenshot('tor-connected')
+# Unauthenticated diagnostic only; the host connects exclusively via forwarded
+# Tor HTTPTunnelPort, without weakening HTTPS verification. Never print tokens.
+adb('forward','tcp:18118','tcp:8118')
+proxy = urllib.request.ProxyHandler({'https':'http://127.0.0.1:18118'})
+opener = urllib.request.build_opener(proxy)
+req = urllib.request.Request('https://mail.proton.me/api/auth/v4/sessions', data=b'{}', headers={
+    'x-pm-appversion':'android-mail@1.0.0',
+    'User-Agent':'ProtonMail/1.0.0 (Android 14; Tor)',
+    'Content-Type':'application/json',
+    'Accept':'application/vnd.protonmail.v1+json'}, method='POST')
+try:
+    with opener.open(req, timeout=45) as response:
+        print('Unauthenticated session probe HTTP:',response.status, flush=True)
+except urllib.error.HTTPError as err:
+    try:
+        body=json.loads(err.read());print('Unauthenticated session probe HTTP:',err.code,'Proton code:',body.get('Code'),'message:',str(body.get('Error',''))[:300],flush=True)
+    except Exception: print('Unauthenticated session probe HTTP:',err.code,flush=True)
+except Exception as err:
+    print('Unauthenticated session probe failed:',type(err).__name__,str(err)[:150],flush=True)
+adb('forward','--remove','tcp:18118',check=False)
 nodes=ui(); print('Startup screen labels:', ' | '.join(texts(nodes)),flush=True)
 if not scroll_find('Sign In to Proton Account via Tor'):
     screenshot('sign-in-button-missing');print('FAIL: Sign in button not visible');sys.exit(1)
@@ -69,4 +90,8 @@ if not scroll_find('Create Proton Account via Tor'):
 time.sleep(10); nodes=ui();t=texts(nodes);print('Registration screen labels:', ' | '.join(t),flush=True)
 if not any('Create Proton Account' in s for s in t):
     screenshot('register-screen-missing');print('FAIL: registration screen not reached');sys.exit(1)
-screenshot('register-entry');print('PASS: launch, Tor UI bootstrap, navigation to sign-in and registration entry. Live authentication and account creation not tested.')
+screenshot('register-entry')
+if any('Unable to start Proton registration flow' in text for text in t):
+    print('FAIL: Proton registration flow initialization returned an error')
+    sys.exit(1)
+print('PASS: launch, Tor UI bootstrap, navigation and registration flow initialization. Live authentication and account creation not tested.')
