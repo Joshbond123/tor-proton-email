@@ -54,7 +54,17 @@ jobs:
             "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;28.1.13356709"
 
       - name: Install libclang (bindgen for gopenpgp-sys)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libclang-dev
+        run: |
+          # Best-effort: runner images usually ship libclang already; make the
+          # step tolerant so a broken apt mirror cannot fail the build.
+          sudo apt-get update || true
+          if ! ls /usr/lib/llvm-*/lib/libclang.so* >/dev/null 2>&1 && ! ldconfig -p | grep -q libclang; then
+            sudo apt-get install -y libclang-dev || sudo apt-get install -y libclang-18-dev || true
+          fi
+          echo "libclang detection:"
+          ls /usr/lib/llvm-*/lib/libclang.so* 2>/dev/null || true
+          ldconfig -p | grep -i clang || true
+          clang --version | head -1 || true
 
       - name: Cache cargo registries and build tree
         uses: actions/cache@v4
@@ -153,4 +163,54 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: Android 14 (API 34) hardware-accelerated emulator tests:
+  # Tor bootstrap, live login with the authorized test account (GitHub
+  # secrets), registration flow with the honest identity, fail-closed
+  # behaviour after killing Tor, and a best-effort guest packet capture.
+  # Evidence is redacted: no credentials, no post-login screenshots/dumps.
+  # ---------------------------------------------------------------------------
+  emulator-test:
+    name: Android 14 emulator tests
+    needs: app-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PROTON_TEST_USERNAME: ${{ secrets.PROTON_TEST_USERNAME }}
+      PROTON_TEST_PASSWORD: ${{ secrets.PROTON_TEST_PASSWORD }}
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Android 14 login / registration / fail-closed tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: python3 ci/emulator_smoke.py --apk "$(ls apk/*.apk | head -n1)"
+
+      - name: Upload redacted test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: ci-evidence/
+          if-no-files-found: ignore
           retention-days: 7

@@ -133,7 +133,7 @@ fun PrivacyDashboardScreen(
                     TelemetryMetricRow("Configured Mode", torSnapshot.configuredTransport.displayName)
                     TelemetryMetricRow("Active Transport", torSnapshot.activeTransport.displayName)
                     TelemetryMetricRow("Bridge Usage", if (torSnapshot.bridgeActive) torSnapshot.bridgeSummary else "Not active")
-                    TelemetryMetricRow("Fail-Closed Policy", if (torSnapshot.torOnlyEnforced) "Enabled (Zero Direct Fallback)" else "Disabled")
+                    TelemetryMetricRow("Tor-only Enforcement", "Not verified")
                     TelemetryMetricRow(
                         "Last Connected",
                         torSnapshot.lastConnectedEpochMs?.let { formatTimestamp(it) } ?: "Not yet connected"
@@ -175,9 +175,8 @@ fun PrivacyDashboardScreen(
                 ) {
                     Text("Security Architecture Notes", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "• Proton Rust Core (reqwest/hyper) routes over Tor HTTPTunnelPort (${torSnapshot.httpTunnelPort ?: "stopped"}) with Rustls certificate verification and Proton TLS pinning intact.\n" +
-                            "• Android OkHttp/WebView components route through Tor SOCKS5 (${torSnapshot.socksPort ?: "stopped"}) or return empty fail-closed responses.\n" +
-                            "• System Firebase/FCM push and third-party analytics SDKs are excluded from this build.\n" +
+                        text = "• A Tor HTTP proxy is configured; complete network coverage and leak prevention have not been verified.\n" +
+                            "• WebView and third-party network paths require further audit.\n" +
                             "• No pluggable transport makes Tor traffic completely undetectable against all DPI or adversary models.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

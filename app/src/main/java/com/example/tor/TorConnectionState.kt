@@ -11,8 +11,8 @@ enum class TorStatus(val label: String, val allowsProtonTraffic: Boolean) {
 }
 
 enum class NetworkRoutingStatus(val label: String) {
-    FAIL_CLOSED_BLOCKED("Fail-Closed: All Proton Traffic Blocked"),
-    TOR_TUNNEL_ACTIVE("Strict Tor Tunnel Active (HTTP CONNECT + SOCKS5)")
+    FAIL_CLOSED_BLOCKED("Tor not ready; network coverage unverified"),
+    TOR_TUNNEL_ACTIVE("Tor proxy available; network coverage unverified")
 }
 
 data class TorDiagnosticsSnapshot(
@@ -29,7 +29,7 @@ data class TorDiagnosticsSnapshot(
     val circuitEstablished: Boolean = false,
     val circuitCount: Int = 0,
     val circuitPaths: List<String> = emptyList(),
-    val torOnlyEnforced: Boolean = true,
+    val torOnlyEnforced: Boolean = false,
     val networkAvailable: Boolean = true,
     val blockedDirectRequestsCount: Int = 0,
     val torRoutedDnsQueriesCount: Int = 0,

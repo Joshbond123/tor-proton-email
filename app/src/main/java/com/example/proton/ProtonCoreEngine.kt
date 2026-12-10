@@ -376,7 +376,13 @@ class ProtonCoreEngine(
         val session = requireTorReadyAndSession().getOrElse { return Result.failure(it) }
         return mutex.withLock {
             tryRestorePrimaryAccountLocked(session)
-            Result.success(Unit)
+            if (_gateState.value is ProtonGateState.Authenticated) {
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException(
+                    "The account may have been created, but its authenticated session could not be restored. Try signing in."
+                ))
+            }
         }
     }
 

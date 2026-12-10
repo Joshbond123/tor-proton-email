@@ -193,7 +193,7 @@ fun IndependentClientNoticeCard(modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = "Independent Tor-enabled Proton Mail client built on Proton's open-source core. Not an official Proton AG release. Traffic never falls back to a direct connection.",
+                text = "Independent client using Proton's open-source core, not an official Proton release. Tor-only routing and leak prevention have not been verified.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

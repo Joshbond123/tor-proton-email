@@ -206,7 +206,7 @@ fun StartupTorGateScreen(
                                 GateTelemetryRow("Local SOCKS5 Proxy", snapshot.socksPort?.let { "127.0.0.1:$it" } ?: "Locked")
                                 GateTelemetryRow("Tor DNS Port", snapshot.dnsPort?.let { "127.0.0.1:$it (UDP)" } ?: "Locked")
                                 GateTelemetryRow("Bridge / Pluggable Transport", snapshot.bridgeSummary)
-                                GateTelemetryRow("Fail-Closed Enforcement", if (snapshot.torOnlyEnforced) "Active (No Direct Fallback)" else "Inactive")
+                                GateTelemetryRow("Tor-only Enforcement", "Not verified")
                             }
                         }
 
