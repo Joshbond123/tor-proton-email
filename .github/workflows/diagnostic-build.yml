@@ -1,0 +1,31 @@
+name: Diagnostic Android build
+on:
+  push:
+    branches: [agent/auth-investigation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare diagnostic debug key
+        run: base64 -d debug.keystore.base64 > debug.keystore
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Upload diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-debug-apk-not-for-release
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
