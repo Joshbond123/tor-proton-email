@@ -20,9 +20,9 @@ jobs:
       - name: Prepare diagnostic debug key
         run: base64 -d debug.keystore.base64 > debug.keystore
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug -PtestArm64Only=true --no-daemon --stacktrace
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest -PtestArm64Only=true --no-daemon --stacktrace
       - name: Upload diagnostic APK
         if: always()
         uses: actions/upload-artifact@v4
