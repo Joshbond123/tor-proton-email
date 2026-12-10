@@ -26,6 +26,20 @@ def click(nodes, phrase):
                 adb('shell','input','tap',str((a+c)//2),str((b+d)//2));return True
     return False
 
+def scroll_down():
+    dimensions = re.search(r'(\d+)x(\d+)', adb('shell','wm','size'))
+    if not dimensions: raise RuntimeError('Cannot determine emulator screen size')
+    w,h = map(int, dimensions.groups())
+    adb('shell','input','swipe',str(w//2),str(int(h*.83)),str(w//2),str(int(h*.30)),'500')
+    time.sleep(2)
+
+def scroll_find(phrase):
+    for _ in range(5):
+        nodes=ui()
+        if click(nodes, phrase): return True
+        scroll_down()
+    return False
+
 def screenshot(name):
     with open('ci-evidence/'+name+'.png','wb') as f:
         subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=False,timeout=30)
@@ -43,15 +57,14 @@ for i in range(60):
 else:
     screenshot('tor-not-ready');print('FAIL: Tor not ready within deadline');sys.exit(1)
 screenshot('tor-connected')
-adb('shell','input','swipe','500','1550','500','380','500');time.sleep(2)
 nodes=ui(); print('Startup screen labels:', ' | '.join(texts(nodes)),flush=True)
-if not click(nodes,'Sign In to Proton Account via Tor'):
+if not scroll_find('Sign In to Proton Account via Tor'):
     screenshot('sign-in-button-missing');print('FAIL: Sign in button not visible');sys.exit(1)
 time.sleep(4);nodes=ui();t=texts(nodes);print('Sign-in screen labels:', ' | '.join(t),flush=True)
 if not any('Proton Sign In' in s for s in t):
     screenshot('sign-in-screen-missing');print('FAIL: sign-in screen not reached');sys.exit(1)
-adb('shell','input','keyevent','4');time.sleep(2);adb('shell','input','swipe','500','1550','500','380','500');time.sleep(2);nodes=ui()
-if not click(nodes,'Create Proton Account via Tor'):
+adb('shell','input','keyevent','4');time.sleep(2)
+if not scroll_find('Create Proton Account via Tor'):
     screenshot('register-button-missing');print('FAIL: registration entry not visible');sys.exit(1)
 time.sleep(10); nodes=ui();t=texts(nodes);print('Registration screen labels:', ' | '.join(t),flush=True)
 if not any('Create Proton Account' in s for s in t):
