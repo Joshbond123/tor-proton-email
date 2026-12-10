@@ -387,7 +387,8 @@ private fun TorProtonRootApp(
             pendingChallenge?.let { challenge ->
                 TorHumanVerificationDialog(
                     challenge = challenge,
-                    torHttpClient = viewModel.torHttpClient,
+                    torState = torState,
+                    proxyUrl = remember { viewModel.webViewProxyUrl() },
                     onTokenSubmitted = viewModel::submitHumanVerificationToken,
                     onCancel = viewModel::cancelHumanVerification
                 )

@@ -237,6 +237,9 @@ class AppViewModel(
         coreEngine.challengeNotifier.submitSuccess(token, tokenType)
     }
 
+    /** Local fail-closed Tor proxy bridge URL (http://127.0.0.1:<port>) for routing WebView traffic through Tor. */
+    fun webViewProxyUrl(): String? = coreEngine.webViewProxyUrl()
+
     fun cancelHumanVerification() {
         coreEngine.challengeNotifier.cancel()
     }

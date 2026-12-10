@@ -424,4 +424,12 @@ class ProtonCoreEngine(
         product = "",
         version = ""
     )
+
+    /**
+     * URL of the local fail-closed Tor proxy bridge (starts it on demand).
+     * Used to route the human-verification WebView through Tor; the bridge
+     * refuses and closes sockets whenever Tor is not connected, so WebView
+     * requests fail closed instead of leaking directly.
+     */
+    fun webViewProxyUrl(): String? = runCatching { proxyBridge.ensureStarted() }.getOrNull()
 }

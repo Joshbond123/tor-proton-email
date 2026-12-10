@@ -1,5 +1,17 @@
 package com.example.ui.screens
 
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.style.TextAlign
+import com.example.network.TorWebViewProxy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.Locale
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.webkit.JavascriptInterface
@@ -66,7 +78,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.network.TorHttpClient
 import com.example.proton.PendingHumanVerification
 import com.example.tor.TorDiagnosticsSnapshot
 import com.example.ui.AuthSubStep
@@ -75,7 +86,6 @@ import com.example.ui.SignupUiState
 import com.example.ui.components.IndependentClientNoticeCard
 import com.example.ui.components.TorFailClosedBanner
 import com.example.ui.components.TorStatusPill
-import okhttp3.Request
 import uniffi.mail_account_uniffi.SimpleSignupState
 import java.io.ByteArrayInputStream
 
@@ -585,14 +595,27 @@ fun RegisterScreen(
 }
 
 /**
- * Tor-routed Human Verification WebView Modal.
- * Intercepts all HTTP/HTTPS requests through TorHttpClient (SOCKS5) and blocks local file/direct access.
+ * Tor-routed Human Verification WebView modal.
+ *
+ * Every request the WebView performs — any method, redirects, cookies, XHR —
+ * is routed through the app's fail-closed local Tor proxy bridge via
+ * [TorWebViewProxy] (AndroidX WebKit ProxyController / PROXY_OVERRIDE).
+ * Requests are never rebuilt, so POST bodies cannot be lost and cookies flow
+ * natively through WebView's own jar. If the WebView provider does not
+ * support proxy overrides, the bridge is missing, or Tor is not connected,
+ * the challenge page is not loaded at all (fail closed) — verification
+ * traffic must never bypass Tor.
+ *
+ * Completion follows Proton's official client contract: the verification page
+ * calls `AndroidInterface.dispatch(json)` with HV3 messages; a
+ * HUMAN_VERIFICATION_SUCCESS payload carries the token back to the SDK.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun TorHumanVerificationDialog(
     challenge: PendingHumanVerification,
-    torHttpClient: TorHttpClient,
+    torState: TorDiagnosticsSnapshot,
+    proxyUrl: String?,
     onTokenSubmitted: (token: String, tokenType: String) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -603,6 +626,56 @@ fun TorHumanVerificationDialog(
             .appendQueryParameter("methods", challenge.methods.joinToString(","))
         challenge.queryParams.forEach { (k, v) -> builder.appendQueryParameter(k, v) }
         builder.build().toString()
+    }
+
+    val torReady by rememberUpdatedState(torState.status.allowsProtonTraffic)
+    val proxySupported = remember { TorWebViewProxy.isSupported() }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var blockReason by remember { mutableStateOf<String?>(null) }
+    var mainFrameFailed by remember { mutableStateOf(false) }
+    var loadAttempt by remember { mutableStateOf(0) }
+    val webViewReady = webView != null
+
+    // (Re)apply the Tor proxy override and load only when Tor is usable;
+    // fail closed otherwise. Re-runs when Tor connectivity changes or the
+    // user taps Try Again.
+    LaunchedEffect(challenge, proxyUrl, torReady, loadAttempt, webViewReady) {
+        val wv = webView ?: return@LaunchedEffect
+        val reason = when {
+            !proxySupported ->
+                "This device's WebView cannot be forced through Tor (no proxy-override support). Loading is blocked so verification cannot leak outside Tor."
+            proxyUrl == null ->
+                "The local Tor proxy bridge is unavailable. Verification stays blocked until Tor is running."
+            !torReady ->
+                "Tor is not connected. Verification is paused (fail closed) and resumes when Tor reconnects."
+            else -> null
+        }
+        if (reason != null) {
+            blockReason = reason
+            wv.stopLoading()
+            return@LaunchedEffect
+        }
+        blockReason = null
+        mainFrameFailed = false
+        val port = runCatching { Uri.parse(proxyUrl).port }.getOrDefault(-1)
+        val installed = port > 0 && withContext(Dispatchers.IO) {
+            TorWebViewProxy.install("127.0.0.1:$port")
+        }
+        if (!installed) {
+            blockReason = "Failed to apply the WebView Tor proxy override. Verification is blocked."
+            return@LaunchedEffect
+        }
+        wv.loadUrl(challengeUrl)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.stopLoading()
+            webView?.destroy()
+            webView = null
+            Thread { runCatching { TorWebViewProxy.clear() } }.start()
+            runCatching { CookieManager.getInstance().flush() }
+        }
     }
 
     Dialog(
@@ -635,91 +708,163 @@ fun TorHumanVerificationDialog(
                     }
                 }
 
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            @Suppress("DEPRECATION")
-                            settings.allowUniversalAccessFromFileURLs = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-
-                            addJavascriptInterface(
-                                object {
-                                    @JavascriptInterface
-                                    fun onVerificationToken(token: String, tokenType: String) {
-                                        onTokenSubmitted(token, tokenType)
-                                    }
-                                },
-                                "TorProtonHvBridge"
-                            )
-
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest
-                                ): WebResourceResponse {
-                                    val url = request.url.toString()
-                                    if (!url.startsWith("https://")) {
-                                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                                    }
-                                    return runCatching {
-                                        val okReq = Request.Builder()
-                                            .url(url)
-                                            .apply {
-                                                request.requestHeaders.forEach { (k, v) ->
-                                                    if (!k.equals("Accept-Encoding", ignoreCase = true)) {
-                                                        header(k, v)
-                                                    }
-                                                }
-                                            }
-                                            .build()
-                                        torHttpClient.executeSync(okReq).use { resp ->
-                                            val mime = resp.header("Content-Type")?.substringBefore(";") ?: "text/html"
-                                            val bytes = resp.body?.bytes() ?: ByteArray(0)
-                                            WebResourceResponse(mime, "utf-8", ByteArrayInputStream(bytes))
-                                        }
-                                    }.getOrElse {
-                                        WebResourceResponse(
-                                            "text/plain",
-                                            "utf-8",
-                                            502,
-                                            "Tor Proxy Error",
-                                            emptyMap(),
-                                            ByteArrayInputStream("Tor verification load failed".toByteArray())
-                                        )
-                                    }
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    view?.evaluateJavascript(
-                                        """
-                                        window.addEventListener('message', function(e) {
-                                            try {
-                                                var d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-                                                if (d && d.type === 'pm_captcha' && d.payload && d.payload.token) {
-                                                    TorProtonHvBridge.onVerificationToken(d.payload.token, d.payload.type || 'captcha');
-                                                } else if (d && d.token && d.type) {
-                                                    TorProtonHvBridge.onVerificationToken(d.token, d.type);
-                                                }
-                                            } catch(err) {}
-                                        });
-                                        """.trimIndent(),
-                                        null
-                                    )
-                                }
-                            }
-                            loadUrl(challengeUrl)
-                        }
-                    },
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                )
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                @Suppress("DEPRECATION")
+                                settings.allowUniversalAccessFromFileURLs = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.setSupportMultipleWindows(false)
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+
+                                // Official Proton contract: the verification page
+                                // reports its result through AndroidInterface.dispatch.
+                                addJavascriptInterface(
+                                    HvJsBridge(
+                                        mainHandler = Handler(Looper.getMainLooper()),
+                                        onToken = onTokenSubmitted,
+                                        onClose = onCancel
+                                    ),
+                                    "AndroidInterface"
+                                )
+
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldInterceptRequest(
+                                        view: WebView?,
+                                        request: WebResourceRequest
+                                    ): WebResourceResponse? {
+                                        val scheme = request.url.scheme?.lowercase(Locale.ROOT)
+                                        return when (scheme) {
+                                            // Network schemes are only allowed while Tor is
+                                            // usable; the proxy override routes them via the
+                                            // fail-closed bridge (no rebuilt requests here).
+                                            "http", "https" ->
+                                                if (torReady) null else blockedVerificationResponse("Tor unavailable")
+                                            // In-memory schemes carry no network traffic.
+                                            "data", "about", "blob" -> null
+                                            // Everything else (file, content, javascript, ...)
+                                            // is blocked outright.
+                                            else -> blockedVerificationResponse("Blocked scheme: $scheme")
+                                        }
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        super.onReceivedError(view, request, error)
+                                        if (request?.isForMainFrame == true) {
+                                            mainFrameFailed = true
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        update = { webView = it },
+                        modifier = Modifier
+                            .fillMaxSize()
+                    )
+
+                    val reason = blockReason
+                    if (reason != null) {
+                        VerificationBlockPanel(
+                            message = reason,
+                            canRetry = proxySupported,
+                            onRetry = { loadAttempt++ },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (mainFrameFailed) {
+                        VerificationBlockPanel(
+                            message = "Failed to load the verification page through Tor.",
+                            canRetry = true,
+                            onRetry = { loadAttempt++ },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+/** JS bridge used by the Proton verification page (HV3 message protocol). */
+private class HvJsBridge(
+    private val mainHandler: Handler,
+    private val onToken: (String, String) -> Unit,
+    private val onClose: () -> Unit
+) {
+    @JavascriptInterface
+    fun dispatch(response: String?) {
+        if (response.isNullOrBlank()) return
+        runCatching {
+            val message = JSONObject(response)
+            when (message.optString("type")) {
+                "HUMAN_VERIFICATION_SUCCESS" -> {
+                    val payload = message.optJSONObject("payload") ?: return
+                    val token = payload.optString("token")
+                    if (token.isNotEmpty()) {
+                        val tokenType = payload.optString("type")
+                            .takeIf { it.isNotEmpty() } ?: "captcha"
+                        mainHandler.post { onToken(token, tokenType) }
+                    }
+                }
+                "CLOSE" -> mainHandler.post { onClose() }
+                // NOTIFICATION / RESIZE / LOADED / ERROR are page-side UI events.
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerificationBlockPanel(
+    message: String,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            if (canRetry) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag("human_verification_retry")
+                ) {
+                    Text("Try Again")
+                }
+            }
+        }
+    }
+}
+
+private fun blockedVerificationResponse(reason: String): WebResourceResponse =
+    WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        502,
+        "Blocked",
+        emptyMap(),
+        ByteArrayInputStream(reason.toByteArray())
+    )
