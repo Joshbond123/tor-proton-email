@@ -190,10 +190,15 @@ class ProtonCoreEngine(
                 proxy = bridgeProxyUrl,
                 resolver = dnsResolver
             ),
+            // Honest third-party identity: the patched SDK sends this value
+            // verbatim as x-pm-appversion ("Other" — Proton's slot for
+            // third-party clients). Never claim the first-party
+            // "android-mail@<version>" identity: Proton rejects outdated
+            // first-party versions (code 5003) and unknown products (2064).
             appDetails = AppDetails(
-                platform = "android",
-                product = "mail",
-                version = semver
+                platform = "Other",
+                product = "",
+                version = ""
             ),
             quarantineXattrAppName = null,
             eventPollDurationSeconds = null,
@@ -413,9 +418,10 @@ class ProtonCoreEngine(
         )
     }
 
+    // Honest third-party identity — see comment at AppDetails above.
     fun getAppDetails(): AppDetails = AppDetails(
-        platform = "android",
-        product = "mail",
-        version = normalizedSemver(BuildConfig.VERSION_NAME)
+        platform = "Other",
+        product = "",
+        version = ""
     )
 }
