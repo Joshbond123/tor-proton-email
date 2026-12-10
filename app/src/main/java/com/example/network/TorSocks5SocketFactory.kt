@@ -36,9 +36,10 @@ class TorPlaceholderDns(
 
         val normalized = hostname.trim().lowercase()
         val addrBytes = hostToIp.computeIfAbsent(normalized) {
-            val idx = counter.getAndIncrement() and 0xFFFF
+            val idx = counter.getAndIncrement()
+            if (idx > 0xFFFF) throw IOException("Tor DNS placeholder address space exhausted")
             val b2 = (idx shr 8) and 0xFF
-            val b3 = (idx and 0xFF).coerceAtLeast(1)
+            val b3 = idx and 0xFF
             val bytes = byteArrayOf(127.toByte(), 250.toByte(), b2.toByte(), b3.toByte())
             val key = "127.250.$b2.$b3"
             ipToHost[key] = normalized
@@ -52,7 +53,12 @@ class TorPlaceholderDns(
         if (hostAddress != null) {
             ipToHost[hostAddress]?.let { return it }
         }
-        return address.hostName
+        // InetAddress.hostName can perform a reverse system DNS lookup. Never call it here.
+        val literal = hostAddress ?: throw IOException("Address has no numeric representation")
+        if (literal.startsWith("127.250.")) {
+            throw IOException("Unknown Tor DNS placeholder")
+        }
+        return literal
     }
 }
 

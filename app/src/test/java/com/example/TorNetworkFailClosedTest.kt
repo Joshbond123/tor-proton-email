@@ -151,6 +151,25 @@ class TorNetworkFailClosedTest {
     }
 
     @Test
+    fun `placeholder mappings remain unique across octet boundaries and never reverse resolve`() {
+        val torManager = createIsolatedTorManager()
+        torManager.setTestSnapshotForUnitTest(
+            TorDiagnosticsSnapshot(status = TorStatus.CONNECTED, socksPort = 9050)
+        )
+        val dns = TorPlaceholderDns(torManager)
+        val entries = (1..300).map { index -> "host$index.example" to dns.lookup("host$index.example").single() }
+        assertEquals(entries.size, entries.map { it.second.hostAddress }.toSet().size)
+        entries.forEach { (host, address) -> assertEquals(host, dns.resolveOriginalHost(address)) }
+        assertEquals("192.0.2.1", dns.resolveOriginalHost(InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 1))))
+        try {
+            dns.resolveOriginalHost(InetAddress.getByAddress(byteArrayOf(127, 250.toByte(), 99, 99)))
+            fail("Unknown placeholder must fail closed")
+        } catch (_: IOException) {
+            // Expected: do not resolve it using system DNS.
+        }
+    }
+
+    @Test
     fun `TorSocks5SocketFactory sends ATYP 0x03 domain name through local SOCKS5 without OS DNS`() {
         val torManager = createIsolatedTorManager()
         val socksServer = ServerSocket(0, 1, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))

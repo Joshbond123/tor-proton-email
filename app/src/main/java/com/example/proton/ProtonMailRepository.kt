@@ -401,8 +401,10 @@ class ProtonMailRepository(
         when (val completeRes = flow.complete()) {
             is SignupFlowCompleteResult.Ok -> {
                 activeSignupFlow = null
-                coreEngine.completeSignupAndAuthenticate()
-                SignupStepOutcome.Completed(completeRes.v1.toString())
+                coreEngine.completeSignupAndAuthenticate().fold(
+                    onSuccess = { SignupStepOutcome.Completed(completeRes.v1.toString()) },
+                    onFailure = { SignupStepOutcome.Error(it.message ?: "Account created, but sign-in could not be completed. Try signing in.") }
+                )
             }
             is SignupFlowCompleteResult.Error -> {
                 SignupStepOutcome.Error("Account finalization failed: ${completeRes.v1}")
