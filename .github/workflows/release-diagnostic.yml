@@ -1,0 +1,37 @@
+name: Unsigned release diagnostic
+on:
+  push:
+    branches: [agent/release-diagnostic]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+      - name: Build unsigned ARM64 release diagnostic
+        run: ./gradlew :app:assembleRelease -PtestArm64Only=true --no-daemon --stacktrace
+      - name: Inspect artifact signing and ABI
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*unsigned.apk' -print -quit)
+          test -n "$APK"
+          unzip -l "$APK" | grep 'lib/arm64-v8a/libtor.so'
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"; then
+            echo 'Unexpected signed APK'; exit 1
+          else
+            echo 'Expected: artifact is UNSIGNED and cannot be distributed as a production release.'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release-diagnostic-not-publishable
+          path: app/build/outputs/apk/release/*unsigned.apk
+          if-no-files-found: error
+          retention-days: 3

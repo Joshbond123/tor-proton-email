@@ -63,9 +63,16 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // A release must never use the public debug key. Supply all signing values externally;
+      // without them Gradle produces an unsigned diagnostic APK, not a publishable release.
+      val signingValues = listOf("KEYSTORE_PATH", "STORE_PASSWORD", "KEY_PASSWORD")
+      val providedValues = signingValues.count { !System.getenv(it).isNullOrBlank() }
+      require(providedValues == 0 || providedValues == signingValues.size) {
+        "Provide all release signing variables or none."
+      }
+      if (providedValues == signingValues.size) {
+        signingConfig = signingConfigs.getByName("release")
+      }
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
