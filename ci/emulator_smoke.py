@@ -63,20 +63,21 @@ screenshot('tor-connected')
 adb('forward','tcp:18118','tcp:8118')
 proxy = urllib.request.ProxyHandler({'https':'http://127.0.0.1:18118'})
 opener = urllib.request.build_opener(proxy)
-req = urllib.request.Request('https://mail.proton.me/api/auth/v4/sessions', data=b'{}', headers={
-    'x-pm-appversion':'android-mail@1.0.0',
-    'User-Agent':'ProtonMail/1.0.0 (Android 14; Tor)',
-    'Content-Type':'application/json',
-    'Accept':'application/vnd.protonmail.v1+json'}, method='POST')
-try:
-    with opener.open(req, timeout=45) as response:
-        print('Unauthenticated session probe HTTP:',response.status, flush=True)
-except urllib.error.HTTPError as err:
+for appversion in ('android-mail@1.0.0', 'Other', 'android-tor-proton-email@1.0.0'):
+    req = urllib.request.Request('https://mail.proton.me/api/auth/v4/sessions', data=b'{}', headers={
+        'x-pm-appversion':appversion,
+        'User-Agent':'Tor Proton Email/1.0.0 (Android 14)',
+        'Content-Type':'application/json',
+        'Accept':'application/vnd.protonmail.v1+json'}, method='POST')
     try:
-        body=json.loads(err.read());print('Unauthenticated session probe HTTP:',err.code,'Proton code:',body.get('Code'),'message:',str(body.get('Error',''))[:300],flush=True)
-    except Exception: print('Unauthenticated session probe HTTP:',err.code,flush=True)
-except Exception as err:
-    print('Unauthenticated session probe failed:',type(err).__name__,str(err)[:150],flush=True)
+        with opener.open(req, timeout=45) as response:
+            print('Unauthenticated identity probe:', appversion, 'HTTP:',response.status, flush=True)
+    except urllib.error.HTTPError as err:
+        try:
+            body=json.loads(err.read());print('Unauthenticated identity probe:', appversion, 'HTTP:',err.code,'Proton code:',body.get('Code'),'message:',str(body.get('Error',''))[:200],flush=True)
+        except Exception: print('Unauthenticated identity probe:',appversion,'HTTP:',err.code,flush=True)
+    except Exception as err:
+        print('Unauthenticated identity probe:',appversion,'failed:',type(err).__name__,str(err)[:150],flush=True)
 adb('forward','--remove','tcp:18118',check=False)
 nodes=ui(); print('Startup screen labels:', ' | '.join(texts(nodes)),flush=True)
 if not scroll_find('Sign In to Proton Account via Tor'):
